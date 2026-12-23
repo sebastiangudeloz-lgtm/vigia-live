@@ -81,18 +81,30 @@ jobs:
           start_loop = time.monotonic()
 
           def post_json(url, payload, headers):
+              req_headers = {
+                  "Content-Type": "application/json",
+                  "Accept": "application/json, */*",
+                  "User-Agent": "Mozilla/5.0 (compatible; vigia-live/1.0)",
+              }
+              if headers:
+                  req_headers.update(headers)
+
               req = urllib.request.Request(
                   url,
                   data=json.dumps(payload).encode("utf-8"),
-                  headers={"Content-Type": "application/json", **headers},
+                  headers=req_headers,
                   method="POST",
               )
               with urllib.request.urlopen(req, timeout=20) as resp:
                   return resp.status, resp.read().decode("utf-8", errors="replace")
 
-          def with_key(base_url: str) -> str:
+          def with_key(base_url: str, extra_params: dict | None = None) -> str:
               sep = "&" if "?" in base_url else "?"
-              return f"{base_url}{sep}key={urllib.parse.quote(ALERT_KEY)}"
+              qs = f"key={urllib.parse.quote(ALERT_KEY)}"
+              if extra_params:
+                  for k, v in extra_params.items():
+                      qs += f"&{urllib.parse.quote(str(k))}={urllib.parse.quote(str(v))}"
+              return f"{base_url}{sep}{qs}"
 
           async def probe_live(user: str):
               client = TikTokLiveClient(unique_id="@" + user)
@@ -127,7 +139,8 @@ jobs:
                   "started_at": started_at,
                   "source": "vigiar_actions",
               }
-              return post_json(with_key(ALERT_URL), payload, {})
+              url = with_key(ALERT_URL, {"user": user})
+              return post_json(url, payload, {"X-Alert-Key": ALERT_KEY})
 
           def notify_end(user: str, relay: int, started_at: int, reason: str):
               payload = {
@@ -137,7 +150,8 @@ jobs:
                   "ended_at": int(time.time() * 1000),
                   "reason": reason,
               }
-              return post_json(with_key(END_URL), payload, {})
+              url = with_key(END_URL, {"user": user})
+              return post_json(url, payload, {"X-Alert-Key": ALERT_KEY})
 
           async def watch_user(user: str):
               now_ms = int(time.time() * 1000)
