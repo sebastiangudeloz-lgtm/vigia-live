@@ -1,0 +1,28 @@
+name: prueba
+on:
+  workflow_dispatch:
+    inputs:
+      usuario:
+        description: Usuario de TikTok sin @
+        default: carla.rey95
+jobs:
+  probar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install TikTokLive
+      - env:
+          USUARIO: ${{ inputs.usuario }}
+        run: |
+          python - <<'EOF'
+          import asyncio, os
+          from TikTokLive import TikTokLiveClient
+          async def main():
+              u = os.environ["USUARIO"]
+              c = TikTokLiveClient(unique_id="@" + u)
+              print("RESULTADO:", u, "en vivo =", await c.is_live())
+          asyncio.run(main())
+          EOF
