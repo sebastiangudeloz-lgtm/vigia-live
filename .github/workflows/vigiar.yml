@@ -35,11 +35,14 @@ jobs:
           GH_DISPATCH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
           GITHUB_REPO: ${{ github.repository }}
         run: |
-          python - <<'EOF'
+          python -u - <<'EOF'
           import asyncio, json, os, time, urllib.parse, urllib.request
           from TikTokLive import TikTokLiveClient
 
           PROFILES = ["carla.rey95", "yusnegarcia11"]
+
+          def log(msg: str):
+              print(msg, flush=True)
 
           def resolve_targets(raw: str):
               val = (raw or "both").strip().lstrip("@").lower()
@@ -97,7 +100,7 @@ jobs:
                   res = await asyncio.wait_for(client.is_live(), timeout=15)
                   return "live" if bool(res) else "offline"
               except Exception as exc:
-                  print(f"[{user}] chequeo no concluyente: {exc}")
+                  log(f"[{user}] chequeo no concluyente: {exc}")
                   return "inconclusive"
 
           def trigger_relay(user: str, next_relay: int, started_at: int):
@@ -146,7 +149,7 @@ jobs:
                   "off_hits": 0,
                   "last_alert_ms": 0,
               }
-              print(f"[{user}] vigia iniciado (relay={state['relay']})")
+              log(f"[{user}] vigia iniciado (relay={state['relay']})")
 
               while True:
                   elapsed = time.monotonic() - start_loop
@@ -154,9 +157,9 @@ jobs:
                       sa = state["started_at"] or now_ms
                       try:
                           st, body = trigger_relay(user, state["relay"] + 1, sa)
-                          print(f"[{user}] relevo {state['relay'] + 1} lanzado: HTTP {st} {body}")
+                          log(f"[{user}] relevo {state['relay'] + 1} lanzado: HTTP {st} {body}")
                       except Exception as exc:
-                          print(f"[{user}] error lanzando relevo: {exc}")
+                          log(f"[{user}] error lanzando relevo: {exc}")
                       return
 
                   verdict = await probe_live(user)
@@ -171,6 +174,7 @@ jobs:
                   if verdict == "live":
                       state["off_hits"] = 0
                       state["live_hits"] += 1
+                      log(f"[{user}] live ({state['live_hits']}/{ON_QUORUM})")
                       if not state["active"] and state["live_hits"] >= ON_QUORUM:
                           state["active"] = True
                           if not state["started_at"]:
@@ -180,22 +184,22 @@ jobs:
                               try:
                                   st, body = notify_start(user, state["relay"], state["started_at"])
                                   state["last_alert_ms"] = now_ms
-                                  print(f"[{user}] LIVE inicio reportado: HTTP {st} {body}")
+                                  log(f"[{user}] LIVE inicio reportado: HTTP {st} {body}")
                               except Exception as exc:
-                                  print(f"[{user}] error reportando inicio: {exc}")
+                                  log(f"[{user}] error reportando inicio: {exc}")
                   else:
                       # verdict == "offline"
                       state["live_hits"] = 0
                       state["off_hits"] += 1
                       uptime_ok = (not state["started_at"]) or (now_ms - state["started_at"] >= MIN_UPTIME_BEFORE_OFF_MS)
-                      print(f"[{user}] offline ({state['off_hits']}/{OFF_QUORUM})")
+                      log(f"[{user}] offline ({state['off_hits']}/{OFF_QUORUM})")
                       if state["active"] and uptime_ok and state["off_hits"] >= OFF_QUORUM:
                           sa = state["started_at"] or now_ms
                           try:
                               st, body = notify_end(user, state["relay"], sa, "offline_quorum")
-                              print(f"[{user}] LIVE fin reportado: HTTP {st} {body}")
+                              log(f"[{user}] LIVE fin reportado: HTTP {st} {body}")
                           except Exception as exc:
-                              print(f"[{user}] error reportando fin: {exc}")
+                              log(f"[{user}] error reportando fin: {exc}")
                           state["active"] = False
                           state["started_at"] = 0
                           state["off_hits"] = 0
@@ -203,6 +207,7 @@ jobs:
                   await asyncio.sleep(POLL_SECONDS)
 
           async def main():
+              log(f"Targets activos: {', '.join(TARGETS)}")
               await asyncio.gather(*(watch_user(u) for u in TARGETS))
 
           asyncio.run(main())
